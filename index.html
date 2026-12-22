@@ -8,12 +8,15 @@ h1{background:linear-gradient(120deg,#101a33,#1e3a8a);color:#fff;padding:16px;bo
 button,input,select,textarea{font:inherit;padding:10px;border:1px solid #dbe3ef;border-radius:8px;background:#fff;color:inherit;max-width:100%;box-sizing:border-box}
 button.pri{background:#2563eb;color:#fff}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .card{border:1px solid #2563eb;border-left-width:8px;border-radius:14px;padding:12px;margin:12px 0}.card input,.card select,.card textarea{width:100%;margin:4px 0}
+#report img{max-width:100%;max-height:420px;display:block;margin:8px 0;break-inside:avoid}
+@media print{.noprint{display:none!important}h1{background:none;color:#000;padding:0}h1::first-letter{color:#000}}
 </style></head><body>
 <h1>PROJECT TRACKER</h1><div id="login"></div><p id="msg" role="status"></p>
 <div id="app" hidden>
 <div class="grid"><button class="pri" data-new="Project">New project</button><button class="pri" data-new="Maintenance">New maintenance</button><button data-show="overdue">Overdue jobs</button><button data-show="all">All jobs</button></div>
 <div id="form" class="card" hidden><b id="kind"></b><input id="title" placeholder="Title"><input id="owner" placeholder="Owner"><label>Due date<input id="due" type="date"></label><button class="pri" id="save">Save job</button></div>
 <div id="jobs"></div></div>
+<div id="report" hidden></div>
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbxxsXYXNPPSdLjga-HtP7itkBBnUTIIMNxtG8_U8OHg6IL4OxcTykFJ6rJ68cOSBl63/exec';
 const CLIENT_ID = '120069570948-1stb4nik6bah5vi4bj219vkc3nou9ukt.apps.googleusercontent.com';
@@ -46,6 +49,24 @@ async function shrink(file) {
   c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
 }
+async function summary(j) {
+  const box = $('report'); box.textContent = '';
+  const bar = el('div', '', box); bar.className = 'noprint';
+  el('button', 'Back', bar).onclick = () => { box.hidden = true; $('app').hidden = false; };
+  const print = el('button', 'Print or save PDF', bar); print.onclick = () => window.print();
+  el('h2', j.title, box);
+  ['Type: ' + j.type, 'Status: ' + j.status, 'Owner: ' + (j.owner || 'none'), 'Due: ' + (j.due || 'not set'), 'Printed: ' + new Date().toLocaleDateString('en-CA')].forEach(t => el('div', t, box));
+  el('h3', 'Updates', box);
+  data.log.filter(l => l.jobId === j.id).forEach(l => el('p', l.at.slice(0, 10) + ', ' + l.by + ': ' + l.text, box));
+  el('h3', 'Photos and documents', box);
+  for (const f of data.files.filter(f => f.jobId === j.id)) {
+    el('p', f.name, box);
+    if (!/\.(jpe?g|png)$/i.test(f.name)) continue;
+    const r = await api('file', { fileId: f.fileId }), img = el('img', '', box);
+    img.alt = f.name; img.src = 'data:' + r.mime + ';base64,' + r.data; await img.decode();
+  }
+  $('app').hidden = true; box.hidden = false; scrollTo(0, 0);
+}
 function render() {
   const box = $('jobs'), today = new Date().toLocaleDateString('en-CA');
   box.textContent = '';
@@ -53,6 +74,7 @@ function render() {
     const card = el('div', '', box); card.className = 'card';
     el('b', j.title, card);
     el('div', [j.type, j.status, j.owner || 'no owner', j.due && 'due ' + j.due].filter(Boolean).join(', '), card);
+    el('button', 'Project summary', card).onclick = () => run(() => summary(j));
     data.log.filter(l => l.jobId === j.id).forEach(l => el('div', l.at.slice(0, 10) + ' ' + l.text, card));
     data.files.filter(f => f.jobId === j.id).forEach(f => {
       el('button', f.name, card).onclick = () => run(async () => {
