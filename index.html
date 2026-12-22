@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Tracker</title>
+<script src="https://accounts.google.com/gsi/client" async onload="start()"></script>
+<style>
+body{margin:0 auto;max-width:700px;padding:16px;background:#fff;color:#101a33;font:16px/1.45 system-ui,sans-serif}
+h1{background:linear-gradient(120deg,#101a33,#1e3a8a);color:#fff;padding:16px;border-radius:16px}h1::first-letter{color:#ef4444}
+button,input,select,textarea{font:inherit;padding:10px;border:1px solid #dbe3ef;border-radius:8px;background:#fff;color:inherit;max-width:100%;box-sizing:border-box}
+button.pri{background:#2563eb;color:#fff}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{border:1px solid #2563eb;border-left-width:8px;border-radius:14px;padding:12px;margin:12px 0}.card input,.card select,.card textarea{width:100%;margin:4px 0}
+</style></head><body>
+<h1>PROJECT TRACKER</h1><div id="login"></div><p id="msg" role="status"></p>
+<div id="app" hidden>
+<div class="grid"><button class="pri" data-new="Project">New project</button><button class="pri" data-new="Maintenance">New maintenance</button><button data-show="overdue">Overdue jobs</button><button data-show="all">All jobs</button></div>
+<div id="form" class="card" hidden><b id="kind"></b><input id="title" placeholder="Title"><input id="owner" placeholder="Owner"><label>Due date<input id="due" type="date"></label><button class="pri" id="save">Save job</button></div>
+<div id="jobs"></div></div>
+<script>
+const API = 'PASTE_WEB_APP_URL';
+const CLIENT_ID = 'PASTE_CLIENT_ID.apps.googleusercontent.com';
+const STATUS = ['Requested','Approved','Planned','In progress','Testing','Closed'];
+let token, data, show = 'all', kind = 'Project', busy = false;
+const $ = id => document.getElementById(id);
+const el = (tag, text, parent) => { const n = document.createElement(tag); if (text) n.textContent = text; if (parent) parent.append(n); return n; };
+
+async function api(action, d) {
+  const r = await (await fetch(API, { method: 'POST', body: JSON.stringify({ token, action, data: d }) })).json();
+  if (!r.ok) throw new Error(r.error);
+  return r.result;
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true; $('msg').textContent = 'Working…';
+  try { await fn(); $('msg').textContent = ''; }
+  catch (e) { $('msg').textContent = e.message; }
+  busy = false;
+}
+async function load() { data = await api('list'); $('app').hidden = false; $('login').hidden = true; render(); }
+function start() {
+  google.accounts.id.initialize({ client_id: CLIENT_ID, callback: r => { token = r.credential; run(load); } });
+  google.accounts.id.renderButton($('login'), { size: 'large' });
+}
+const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+async function shrink(file) {
+  if (!file.type.startsWith('image/')) return file;
+  const img = await createImageBitmap(file), k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = el('canvas');
+  c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
+}
+function render() {
+  const box = $('jobs'), today = new Date().toLocaleDateString('en-CA');
+  box.textContent = '';
+  data.jobs.filter(j => show === 'all' || (j.due && j.due < today && j.status !== 'Closed')).forEach(j => {
+    const card = el('div', '', box); card.className = 'card';
+    el('b', j.title, card);
+    el('div', [j.type, j.status, j.owner || 'no owner', j.due && 'due ' + j.due].filter(Boolean).join(', '), card);
+    data.log.filter(l => l.jobId === j.id).forEach(l => el('div', l.at.slice(0, 10) + ' ' + l.text, card));
+    data.files.filter(f => f.jobId === j.id).forEach(f => {
+      el('button', f.name, card).onclick = () => run(async () => {
+        const r = await api('file', { fileId: f.fileId });
+        const bytes = Uint8Array.from(atob(r.data), c => c.charCodeAt(0));
+        const a = el('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: r.mime })); a.download = f.name; a.click();
+      });
+    });
+    const sel = el('select', '', card); STATUS.forEach(s => el('option', s, sel)); sel.value = j.status;
+    const note = el('textarea', '', card); note.placeholder = 'Update or fault report';
+    el('button', 'Save update', card).onclick = () => run(async () => { await api('update', { id: j.id, status: sel.value, note: note.value }); await load(); });
+    const label = el('label', 'Take photo or attach JPG, PNG, PDF ', card), input = el('input', '', label);
+    input.type = 'file'; input.accept = 'image/*,application/pdf';
+    input.onchange = () => run(async () => {
+      const f = input.files[0], b = await shrink(f);
+      await api('upload', { id: j.id, name: b === f ? f.name : f.name.replace(/\.\w+$/, '') + '.jpg', mime: b.type, data: await base64(b) });
+      await load();
+    });
+  });
+  if (!box.children.length) el('p', 'No jobs to show.', box);
+}
+document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { kind = b.dataset.new; $('kind').textContent = 'New ' + kind.toLowerCase(); $('form').hidden = false; });
+document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { show = b.dataset.show; render(); });
+$('save').onclick = () => run(async () => {
+  await api('create', { type: kind, title: $('title').value, owner: $('owner').value, due: $('due').value });
+  $('title').value = $('owner').value = $('due').value = ''; $('form').hidden = true; await load();
+});
+</script></body></html>
