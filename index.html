@@ -15,8 +15,8 @@ button.pri{background:#2563eb;color:#fff}.grid{display:grid;grid-template-column
 <div id="form" class="card" hidden><b id="kind"></b><input id="title" placeholder="Title"><input id="owner" placeholder="Owner"><label>Due date<input id="due" type="date"></label><button class="pri" id="save">Save job</button></div>
 <div id="jobs"></div></div>
 <script>
-const API = 'PASTE_WEB_APP_URL';
-const CLIENT_ID = 'PASTE_CLIENT_ID.apps.googleusercontent.com';
+const API = 'https://script.google.com/macros/s/AKfycbxxsXYXNPPSdLjga-HtP7itkBBnUTIIMNxtG8_U8OHg6IL4OxcTykFJ6rJ68cOSBl63/exec';
+const CLIENT_ID = '120069570948-1stb4nik6bah5vi4bj219vkc3nou9ukt.apps.googleusercontent.com';
 const STATUS = ['Requested','Approved','Planned','In progress','Testing','Closed'];
 let token, data, show = 'all', kind = 'Project', busy = false;
 const $ = id => document.getElementById(id);
